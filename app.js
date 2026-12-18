@@ -9,7 +9,17 @@
   ].map(function(r){return {name:r[0],from:r[1],to:r[2],pf:'',pt:''}});
   var BN='০১২৩৪৫৬৭৮৯';
 
-  function say(msg,cls){statusEl.textContent=msg;statusEl.className=cls||''}
+  function say(msg,cls){
+  statusEl.textContent=msg;
+  statusEl.className=cls||'';
+  // Show/hide spinner based on message class
+  var spinner = document.getElementById('spinner');
+  if(cls.includes('ok') || cls.includes('err')) {
+    spinner.style.display = 'none';
+  } else {
+    spinner.style.display = 'block';
+  }
+}
   function toNum(s){return parseInt(s.replace(/[০-৯]/g,function(d){return BN.indexOf(d)}),10)}
 
   // PDF.js worker setup - try multiple sources for maximum compatibility
@@ -387,6 +397,7 @@ async function build(r) {
   async function saveOne(r) {
     if (!count(r)) return;
 
+    // Show spinner during processing
     say('Building ' + r.name + '…');
 
     try {
@@ -410,6 +421,10 @@ async function build(r) {
     } catch (e) {
         console.error('DOWNLOAD ERROR:', e);
         say('Could not split: ' + e.message, 'err');
+    } finally {
+      // Hide spinner when done
+      var spinner = document.getElementById('spinner');
+      spinner.style.display = 'none';
     }
 }
 
@@ -422,6 +437,7 @@ async function build(r) {
         return;
     }
 
+    // Show spinner during processing
     say('Building ZIP…');
 
     try {
@@ -455,6 +471,10 @@ async function build(r) {
     } catch (e) {
         console.error('ZIP ERROR:', e);
         say('Could not build ZIP: ' + e.message, 'err');
+    } finally {
+      // Hide spinner when done
+      var spinner = document.getElementById('spinner');
+      spinner.style.display = 'none';
     }
 };
 
