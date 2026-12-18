@@ -190,73 +190,155 @@
     });
   }
 
-  // Build a split PDF for a topic range
+  // Build a split PDF for a topic range with fallback
 async function build(r) {
     try {
         if (!bytes) {
             throw new Error('No PDF file loaded.');
         }
 
-        if (!window.PDFLib) {
-            throw new Error('PDF-lib library is not loaded.');
+        if (!window.PDFLib || !window.pdfjsLib) {
+            throw new Error('Required PDF libraries are missing.');
         }
-
-        if (!r.pf || !r.pt || r.pf < 1 || r.pt < r.pf) {
-            throw new Error('Invalid page range for ' + r.name);
-        }
-
-        // Load original PDF
-        var src = await PDFLib.PDFDocument.load(
-            bytes.slice(0),
-            { ignoreEncryption: true }
-        );
-
-        var out = await PDFLib.PDFDocument.create();
-
-        // IMPORTANT: pdf-lib uses getPageCount()
-        var totalPages = src.getPageCount();
 
         var start = Number(r.pf);
         var end = Number(r.pt);
 
-        if (end > totalPages) {
-            throw new Error(
-                'Requested page ' + end +
-                ' exceeds PDF page count (' + totalPages + ').'
-            );
+        if (!Number.isInteger(start) ||
+            !Number.isInteger(end) ||
+            start < 1 ||
+            end < start) {
+            throw new Error('Invalid page range.');
         }
 
-        // Convert page numbers to zero-based indexes
-        var idx = [];
-
-        for (var p = start; p <= end; p++) {
-            idx.push(p - 1);
-        }
-
-        if (idx.length === 0) {
-            throw new Error('No valid pages selected.');
-        }
-
-        // Copy selected pages
-        var pages = await out.copyPages(src, idx);
-
-        if (!pages || pages.length !== idx.length) {
-            throw new Error('Failed to copy all selected pages.');
-        }
-
-        pages.forEach(function (pg) {
-            out.addPage(pg);
+        // Load original PDF using PDF.js
+        var loadingTask = pdfjsLib.getDocument({
+            data: bytes.slice(0)
         });
 
-        // Generate PDF bytes
-        var pdfBytes = await out.save();
+        var source = await loadingTask.promise;
 
-        if (!pdfBytes || pdfBytes.length === 0) {
-            throw new Error('Generated PDF is empty.');
+        if (end > source.numPages) {
+            throw new Error('Page range exceeds PDF page count.');
         }
 
-        return pdfBytes;
+        // First, try the original copyPages approach (preserves text)
+        try {
+            var output = await PDFLib.PDFDocument.create();
+            var idx = [];
 
+            for (var p = start; p <= end; p++) {
+                idx.push(p - 1);
+            }
+
+            if (idx.length === 0) {
+                throw new Error('No valid pages selected.');
+            }
+
+            // Copy selected pages
+            var pages = await out.copyPages(src, idx);
+
+            if (!pages || pages.length !== idx.length) {
+                // copyPages failed - fall through to canvas rendering
+                throw new Error('copyPages fallback');
+            }
+
+            pages.forEach(function (pg) {
+                output.addPage(pg);
+            });
+
+            var result = await output.save();
+
+            if (!result || result.length === 0) {
+                throw new Error('Generated PDF is empty.');
+            }
+
+            return result;
+
+        } catch(copyError) {
+            // copyPages failed - fall back to canvas rendering
+            console.log('copyPages failed, falling back to canvas rendering:', copyError.message);
+
+            // Create a completely new PDF
+            var output = await PDFLib.PDFDocument.create();
+
+            // Render selected pages individually
+            for (var p = start; p <= end; p++) {
+
+                var page = await source.getPage(p);
+
+                // Original page dimensions
+                var originalViewport = page.getViewport({
+                    scale: 1
+                });
+
+                // Higher resolution for better output quality
+                var scale = 1.5;
+
+                var viewport = page.getViewport({
+                    scale: scale
+                });
+
+                var canvas = document.createElement('canvas');
+
+                canvas.width = Math.ceil(viewport.width);
+                canvas.height = Math.ceil(viewport.height);
+
+                var context = canvas.getContext('2d');
+
+                if (!context) {
+                    throw new Error('Could not create rendering canvas.');
+                }
+
+                // Render page
+                await page.render({
+                    canvasContext: context,
+                    viewport: viewport
+                }).promise;
+
+                // Convert canvas to PNG
+                var blob = await new Promise(function(resolve, reject) {
+                    canvas.toBlob(function(result) {
+                        if (result) resolve(result);
+                        else reject(new Error('PNG conversion failed.'));
+                    }, 'image/png');
+                });
+
+                var imageBytes = new Uint8Array(
+                    await blob.arrayBuffer()
+                );
+
+                // Embed image in the new PDF
+                var image = await output.embedPng(imageBytes);
+
+                var newPage = output.addPage([
+                    originalViewport.width,
+                    originalViewport.height
+                ]);
+
+                newPage.drawImage(image, {
+                    x: 0,
+                    y: 0,
+                    width: originalViewport.width,
+                    height: originalViewport.height
+                });
+
+                // Release canvas memory
+                canvas.width = 0;
+                canvas.height = 0;
+
+                console.log('Processed PDF page:', p);
+            }
+
+            // Generate final PDF
+            var result = await output.save();
+
+            if (!result || result.length === 0) {
+                throw new Error('Generated PDF is empty.');
+            }
+
+            return result;
+        }
     } catch (e) {
         console.error('PDF BUILD ERROR:', e);
         throw e;
