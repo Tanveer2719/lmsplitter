@@ -191,44 +191,77 @@
   }
 
   // Build a split PDF for a topic range
-  async function build(r){
-    try{
-      // Validate page range before loading
-      if(!r.pf||!r.pt||r.pf<1||r.pt<r.pf) {
-        say('Invalid page range for '+r.name);
-        return null;
-      }
-
-      var src=await PDFLib.PDFDocument.load(bytes.slice(0),{ignoreEncryption:true});
-      var out=await PDFLib.PDFDocument.create();
-
-      // Validate page indices are within source PDF
-      var totalPages=src.numPages;
-      var idx=[];
-      for(var p=+r.pf;p<=+r.pt;p++){
-        if(p>0&&p<=totalPages){
-          idx.push(p-1); // Convert to 0-indexed
+async function build(r) {
+    try {
+        if (!bytes) {
+            throw new Error('No PDF file loaded.');
         }
-      }
 
-      if(idx.length===0){
-        say('No valid pages in range for '+r.name);
-        return null;
-      }
+        if (!window.PDFLib) {
+            throw new Error('PDF-lib library is not loaded.');
+        }
 
-      var pages=await out.copyPages(src,idx);
-      if(!pages||pages.length===0){
-        say('Failed to copy pages for '+r.name);
-        return null;
-      }
+        if (!r.pf || !r.pt || r.pf < 1 || r.pt < r.pf) {
+            throw new Error('Invalid page range for ' + r.name);
+        }
 
-      pages.forEach(function(pg){out.addPage(pg)});
-      return out.save();
-    }catch(e){
-      say('Build error for '+r.name+': '+(e.message||e));
-      return null;
+        // Load original PDF
+        var src = await PDFLib.PDFDocument.load(
+            bytes.slice(0),
+            { ignoreEncryption: true }
+        );
+
+        var out = await PDFLib.PDFDocument.create();
+
+        // IMPORTANT: pdf-lib uses getPageCount()
+        var totalPages = src.getPageCount();
+
+        var start = Number(r.pf);
+        var end = Number(r.pt);
+
+        if (end > totalPages) {
+            throw new Error(
+                'Requested page ' + end +
+                ' exceeds PDF page count (' + totalPages + ').'
+            );
+        }
+
+        // Convert page numbers to zero-based indexes
+        var idx = [];
+
+        for (var p = start; p <= end; p++) {
+            idx.push(p - 1);
+        }
+
+        if (idx.length === 0) {
+            throw new Error('No valid pages selected.');
+        }
+
+        // Copy selected pages
+        var pages = await out.copyPages(src, idx);
+
+        if (!pages || pages.length !== idx.length) {
+            throw new Error('Failed to copy all selected pages.');
+        }
+
+        pages.forEach(function (pg) {
+            out.addPage(pg);
+        });
+
+        // Generate PDF bytes
+        var pdfBytes = await out.save();
+
+        if (!pdfBytes || pdfBytes.length === 0) {
+            throw new Error('Generated PDF is empty.');
+        }
+
+        return pdfBytes;
+
+    } catch (e) {
+        console.error('PDF BUILD ERROR:', e);
+        throw e;
     }
-  }
+}
 
   // Generate filename for a topic
   function fname(r,i){
@@ -269,30 +302,79 @@
   }
 
   // Save one topic's PDF
-  async function saveOne(r){
-    if(!count(r))return;
-    say('Building '+r.name+'…');
-    try{
-      var data=await build(r);
-      var ok=await saveFile(fname(r,rows.indexOf(r)),data);
-      if(ok)say('Saved '+r.name+'.','ok');else if(statusEl.className!=='err')say('');
-    }catch(e){say('Could not split: '+(e.message||e),'err')}
-  }
+  async function saveOne(r) {
+    if (!count(r)) return;
+
+    say('Building ' + r.name + '…');
+
+    try {
+        var data = await build(r);
+
+        if (!data) {
+            throw new Error('PDF generation returned empty data.');
+        }
+
+        var ok = saveFile(
+            fname(r, rows.indexOf(r)),
+            data
+        );
+
+        if (ok) {
+            say('Saved ' + r.name + '.', 'ok');
+        } else {
+            throw new Error('Browser download failed.');
+        }
+
+    } catch (e) {
+        console.error('DOWNLOAD ERROR:', e);
+        say('Could not split: ' + e.message, 'err');
+    }
+}
 
   // Handle ZIP download for all topics
-  $('zip').onclick=async function(){
-    var valid=rows.filter(count);
-    if(!valid.length){say('No topic has a valid page range.','err');return}
+  $('zip').onclick = async function () {
+    var valid = rows.filter(count);
+
+    if (!valid.length) {
+        say('No topic has a valid page range.', 'err');
+        return;
+    }
+
     say('Building ZIP…');
-    try{
-      var zip=new JSZip();
-      for(var i=0;i<rows.length;i++){
-        if(count(rows[i])) zip.file(fname(rows[i],i),await build(rows[i]));
-      }
-      var blob=await zip.generateAsync({type:'blob'});
-      saveFile('topics_split.zip',blob);
-    }catch(e){say('Could not build ZIP: '+(e.message||e),'err')}
-  };
+
+    try {
+        var zip = new JSZip();
+
+        for (var i = 0; i < rows.length; i++) {
+            if (!count(rows[i])) continue;
+
+            var data = await build(rows[i]);
+
+            if (!data) {
+                throw new Error(
+                    'Failed to generate ' + rows[i].name
+                );
+            }
+
+            zip.file(fname(rows[i], i), data);
+        }
+
+        var blob = await zip.generateAsync({
+            type: 'blob'
+        });
+
+        if (!blob || blob.size === 0) {
+            throw new Error('Generated ZIP is empty.');
+        }
+
+        saveFile('topics_split.zip', blob);
+        say('ZIP downloaded successfully.', 'ok');
+
+    } catch (e) {
+        console.error('ZIP ERROR:', e);
+        say('Could not build ZIP: ' + e.message, 'err');
+    }
+};
 
   // Add new topic
   $('add').onclick=function(){
