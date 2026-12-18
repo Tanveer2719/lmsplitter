@@ -273,7 +273,7 @@ async function build(r) {
                 });
 
                 // Output at native resolution (1.0) for smaller file sizes
-                var scale = 1.0;
+                var scale = 1.2;
 
                 var viewport = page.getViewport({
                     scale: scale
