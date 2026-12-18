@@ -272,8 +272,8 @@ async function build(r) {
                     scale: 1
                 });
 
-                // Higher resolution for better output quality
-                var scale = 1.5;
+                // Output at native resolution (1.0) for smaller file sizes
+                var scale = 1.0;
 
                 var viewport = page.getViewport({
                     scale: scale
@@ -296,12 +296,12 @@ async function build(r) {
                     viewport: viewport
                 }).promise;
 
-                // Convert canvas to PNG
+                // Convert canvas to PNG (quality 0.8 for smaller files)
                 var blob = await new Promise(function(resolve, reject) {
                     canvas.toBlob(function(result) {
                         if (result) resolve(result);
                         else reject(new Error('PNG conversion failed.'));
-                    }, 'image/png');
+                    }, 'image/png', 0.8);
                 });
 
                 var imageBytes = new Uint8Array(
