@@ -296,12 +296,12 @@ async function build(r) {
                     viewport: viewport
                 }).promise;
 
-                // Convert canvas to PNG (quality 0.8 for smaller files)
+                // Convert canvas to PNG
                 var blob = await new Promise(function(resolve, reject) {
                     canvas.toBlob(function(result) {
                         if (result) resolve(result);
                         else reject(new Error('PNG conversion failed.'));
-                    }, 'image/png', 0.8);
+                    }, 'image/png');
                 });
 
                 var imageBytes = new Uint8Array(
