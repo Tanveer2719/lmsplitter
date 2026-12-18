@@ -165,7 +165,13 @@
     rows.forEach(function(r,idx){
       var tr=document.createElement('tr');
       var cnt=el('span',{className:'cnt'});
-      function upd(){var c=count(r);cnt.textContent=c?c+' page'+(c>1?'s'):'invalid';cnt.className='cnt'+(c?'':' bad');dl.disabled=!c}
+      function upd(){var c=count(r);
+  var pageText = c + ' page';
+  pageText += (c > 1) ? 's' : '';
+  cnt.textContent = pageText;
+  cnt.className = c ? 'cnt' : 'cnt bad';
+  dl.disabled = !c;
+}
       function field(key,type,cls){
         var i=el('input',{type:type,value:r[key],className:cls||''});
         if(type==='number'){
