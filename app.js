@@ -203,25 +203,39 @@
   // Generate filename for a topic
   function fname(r,i){
     var base=(r.name||'topic').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'_')||'topic';
-    return String(i+1).padStart(2,'0')+'_'+base+'_Q'+r.from+'-'+r.to+'.pdf';
+    return base+'_Q'+r.from+'-'+r.to+'.pdf';
   }
 
   // Save a file using native browser API
   function saveFile(name,data){
     try{
-      var blob=new Blob([data],{type:'application/pdf'});
-      // Use MS saveOrOpen for IE, or native Blob API
+      var blob;
+      if(name.indexOf('.zip')>=0){
+        blob=new Blob([data],{type:'application/zip'});
+      }else{
+        blob=new Blob([data],{type:'application/pdf'});
+      }
+      // MSIE fallback
       if(window.navigator.msSaveOrOpenBlob){
         window.navigator.msSaveOrOpenBlob(blob, name);
-      }else{
-        var url=window.URL.createObjectURL(blob);
-        var a=document.createElement('a');
-        a.href=url; a.download=name; a.style.display='none';
-        document.body.appendChild(a); a.click();
-        window.URL.revokeObjectURL(url);
+        return true;
       }
-      say('Saved '+name+'.','ok');
-    }catch(e){say('Save failed: '+(e.message||e),'err')}
+      // Standard browser method
+      var url=window.URL.createObjectURL(blob);
+      var a=document.createElement('a');
+      a.href=url;
+      a.download=name||'download.pdf';
+      a.style.display='none';
+      document.body.appendChild(a);
+      a.click();
+      // Cleanup
+      document.body.removeChild(a);
+      setTimeout(function(){window.URL.revokeObjectURL(url)},100);
+      return true;
+    }catch(e){
+      say('Download failed: '+(e.message||e),'err');
+      return false;
+    }
   }
 
   // Save one topic's PDF
