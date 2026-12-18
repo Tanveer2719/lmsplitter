@@ -1,0 +1,159 @@
+(function(){
+  var $ = function(id){return document.getElementById(id)};
+  var rowsEl=$('rows'), statusEl=$('status');
+  var bytes=null, numPages=0, qPage={};
+  var rows=[
+    ['Bangla',1,35],['English',36,70],['Mathematics',71,85],['General Science',86,100],
+    ['Computer & IT',101,115],['Mental Ability',116,130],['Bangladesh Affairs',131,160],
+    ['International Affairs',161,180],['Geography & Environment',181,190],['Ethics & Governance',191,200]
+  ].map(function(r){return {name:r[0],from:r[1],to:r[2],pf:'',pt:''}});
+  var BN='০১২৩৪৫৬৭৮৯';
+
+  function say(msg,cls){statusEl.textContent=msg;statusEl.className=cls||''}
+  function toNum(s){return parseInt(s.replace(/[০-৯]/g,function(d){return BN.indexOf(d)}),10)}
+
+  if(window.pdfjsLib){ pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'; }
+
+  function pick(f){
+    if(!f||!/pdf$/i.test(f.type||f.name)){say('Please choose a PDF file.','err');return}
+    $('fname').textContent=f.name;
+    var rd=new FileReader();
+    rd.onload=function(){bytes=new Uint8Array(rd.result);detect()};
+    rd.readAsArrayBuffer(f);
+  }
+  var drop=$('drop'),fileEl=$('file');
+  drop.onclick=function(){fileEl.click()};
+  drop.onkeydown=function(e){if(e.key==='Enter')fileEl.click()};
+  fileEl.onchange=function(){pick(fileEl.files[0])};
+  drop.ondragover=function(e){e.preventDefault();drop.classList.add('over')};
+  drop.ondragleave=function(){drop.classList.remove('over')};
+  drop.ondrop=function(e){e.preventDefault();drop.classList.remove('over');pick(e.dataTransfer.files[0])};
+
+  async function detect(){
+    if(!bytes)return;
+    say('Reading pages…');
+    try{
+      var doc=await pdfjsLib.getDocument({data:bytes.slice(0)}).promise;
+      numPages=doc.numPages; qPage={};
+      var maxSeen=0;
+      for(var p=1;p<=numPages;p++){
+        var page=await doc.getPage(p), tc=await page.getTextContent(), it=tc.items;
+        for(var i=0;i<it.length;i++){
+          var s=(it[i].str||'')+((it[i+1]&&it[i+1].str)||'');
+          var m=/^\s*([০-৯0-9]{1,3})\s*\)/.exec(s);
+          if(!m)continue;
+          var n=toNum(m[1]);
+          if(n>0&&!(n in qPage)&&n<=maxSeen+5){qPage[n]=p;if(n>maxSeen)maxSeen=n}
+        }
+        say('Reading pages… '+p+' / '+numPages);
+      }
+      applyRanges();
+      var found=Object.keys(qPage).length;
+      $('cfg').hidden=false;
+      if(found<5) say('Found only '+found+' question numbers. The PDF text may be unreadable, so please enter the page numbers by hand.','err');
+      else say('Done: '+numPages+' pages, '+found+' question numbers found (up to Q'+maxSeen+').','ok');
+    }catch(e){
+      $('cfg').hidden=false; numPages=numPages||0; render();
+      say('Could not read the text automatically ('+(e.message||e)+'). Enter page numbers by hand.','err');
+    }
+  }
+
+  function applyRanges(){
+    rows.forEach(function(r){
+      var a=qPage[r.from], b=qPage[r.to+1];
+      r.pf=a||''; r.pt=b||(a?numPages:'');
+      if(r.pf&&r.pt&&r.pt<r.pf)r.pt=r.pf;
+    });
+    render();
+  }
+
+  function el(tag,props){var e=document.createElement(tag);for(var k in props)e[k]=props[k];return e}
+  function count(r){
+    var a=+r.pf,b=+r.pt;
+    return (a>=1&&b>=a&&(!numPages||b<=numPages))?(b-a+1):0;
+  }
+  function render(){
+    rowsEl.textContent='';
+    rows.forEach(function(r,idx){
+      var tr=document.createElement('tr');
+      var cnt=el('span',{className:'cnt'});
+      function upd(){var c=count(r);cnt.textContent=c?c+' page'+(c>1?'s'):'invalid';cnt.className='cnt'+(c?'':' bad');dl.disabled=!c}
+      function field(key,type,cls){
+        var i=el('input',{type:type,value:r[key],className:cls||''});
+        if(type==='number'){i.min=1;if(numPages)i.max=numPages}
+        i.oninput=function(){r[key]=type==='number'?(i.value===''?'':+i.value):i.value;upd()};
+        return i;
+      }
+      var dl=el('button',{textContent:'Download'});
+      dl.onclick=function(){saveOne(r)};
+      var cells=[field('name','text','name'),field('from','number'),field('to','number'),field('pf','number'),field('pt','number'),cnt,dl];
+      cells.forEach(function(c){var td=document.createElement('td');td.appendChild(c);tr.appendChild(td)});
+      var del=el('button',{textContent:'×',title:'Remove topic'});
+      del.onclick=function(){rows.splice(idx,1);render()};
+      tr.lastChild.appendChild(document.createTextNode(' '));tr.lastChild.appendChild(del);
+      rowsEl.appendChild(tr);
+      upd();
+    });
+  }
+
+  async function build(r){
+    var src=await PDFLib.PDFDocument.load(bytes.slice(0),{ignoreEncryption:true});
+    var out=await PDFLib.PDFDocument.create();
+    var idx=[];for(var p=+r.pf;p<=+r.pt;p++)idx.push(p-1);
+    var pages=await out.copyPages(src,idx);
+    pages.forEach(function(pg){out.addPage(pg)});
+    return out.save();
+  }
+  function fname(r,i){
+    var base=(r.name||'topic').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'_')||'topic';
+    return String(i+1).padStart(2,'0')+'_'+base+'_Q'+r.from+'-'+r.to+'.pdf';
+  }
+  function saveFile(name,data){
+    try{
+      var blob=new Blob([data],{type:'application/pdf'});
+      var url=window.URL.createObjectURL(blob);
+      var a=document.createElement('a');
+      a.href=url; a.download=name; a.style.display='none';
+      document.body.appendChild(a); a.click();
+      window.URL.revokeObjectURL(url);
+      say('Saved '+name+'.','ok');
+    }catch(e){say('Save failed: '+(e.message||e),'err')}
+  }
+  async function saveOne(r){
+    if(!count(r))return;
+    say('Building '+r.name+'…');
+    try{
+      var data=await build(r);
+      var ok=await saveFile(fname(r,rows.indexOf(r)),data);
+      if(ok)say('Saved '+r.name+'.','ok');else if(statusEl.className!=='err')say('');
+    }catch(e){say('Could not split: '+(e.message||e),'err')}
+  }
+  $('zip').onclick=async function(){
+    var valid=rows.filter(count);
+    if(!valid.length){say('No topic has a valid page range.','err');return}
+    say('Building ZIP…');
+    try{
+      var zip=new JSZip();
+      for(var i=0;i<rows.length;i++){ if(count(rows[i])) zip.file(fname(rows[i],i),await build(rows[i])); }
+      var blob=await zip.generateAsync({type:'blob'});
+      var ok=await saveFile('topics_split.zip',blob);
+      if(ok)say('Saved ZIP with '+valid.length+' PDFs.','ok');else if(statusEl.className!=='err')say('');
+    }catch(e){say('Could not build ZIP: '+(e.message||e),'err')}
+  };
+  $('add').onclick=function(){
+    var last=rows[rows.length-1], s=last?last.to+1:1;
+    rows.push({name:'New topic',from:s,to:s+14,pf:'',pt:''});
+    applyRanges();
+  };
+  $('detect').onclick=function(){ if(bytes)detect(); else applyRanges(); };
+  // re-derive pages when question numbers are edited
+  rowsEl.addEventListener('change',function(e){
+    var t=e.target; if(!t||t.type!=='number')return;
+    var tr=t.closest('tr'), i=Array.prototype.indexOf.call(rowsEl.children,tr);
+    var col=Array.prototype.indexOf.call(tr.children,t.parentNode);
+    if(col===1||col===2){
+      var r=rows[i], a=qPage[r.from], b=qPage[r.to+1];
+      if(a){r.pf=a;r.pt=b||numPages;render()}
+    }
+  });
+})();

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PDF Topic Splitter</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>✂️ PDF Topic Splitter</h1>
+    <p class="sub">Split a PDF into subject/topics by question number range. Everything runs in your browser - your files are never uploaded.</p>
+
+    <div class="card">
+      <div class="drop" id="drop" tabindex="0">
+        <b>Click to choose a PDF</b> or drop it here
+        <div id="fname"></div>
+        <input type="file" id="file" accept="application/pdf" hidden>
+      </div>
+      <p id="status"></p>
+    </div>
+
+    <div class="card" id="cfg" hidden>
+      <div class="row" style="justify-content:space-between;margin-bottom:8px">
+        <strong>Topics and question numbers</strong>
+        <div class="row">
+          <button id="add">+ Add topic</button>
+          <button id="detect">Re-detect pages</button>
+          <button id="zip" class="primary">Download all (ZIP)</button>
+        </div>
+      </div>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Topic</th><th>Q from</th><th>Q to</th><th>Page from</th><th>Page to</th><th>Pages</th><th></th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <p class="note">Pages are detected from where each question number first appears. If a topic ends mid-page, that page is included in both topics. You can edit any page number by hand before downloading.</p>
+    </div>
+  </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
