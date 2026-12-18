@@ -192,12 +192,42 @@
 
   // Build a split PDF for a topic range
   async function build(r){
-    var src=await PDFLib.PDFDocument.load(bytes.slice(0),{ignoreEncryption:true});
-    var out=await PDFLib.PDFDocument.create();
-    var idx=[];for(var p=+r.pf;p<=+r.pt;p++)idx.push(p-1); // Convert to 0-indexed
-    var pages=await out.copyPages(src,idx);
-    pages.forEach(function(pg){out.addPage(pg)});
-    return out.save();
+    try{
+      // Validate page range before loading
+      if(!r.pf||!r.pt||r.pf<1||r.pt<r.pf) {
+        say('Invalid page range for '+r.name);
+        return null;
+      }
+
+      var src=await PDFLib.PDFDocument.load(bytes.slice(0),{ignoreEncryption:true});
+      var out=await PDFLib.PDFDocument.create();
+
+      // Validate page indices are within source PDF
+      var totalPages=src.numPages;
+      var idx=[];
+      for(var p=+r.pf;p<=+r.pt;p++){
+        if(p>0&&p<=totalPages){
+          idx.push(p-1); // Convert to 0-indexed
+        }
+      }
+
+      if(idx.length===0){
+        say('No valid pages in range for '+r.name);
+        return null;
+      }
+
+      var pages=await out.copyPages(src,idx);
+      if(!pages||pages.length===0){
+        say('Failed to copy pages for '+r.name);
+        return null;
+      }
+
+      pages.forEach(function(pg){out.addPage(pg)});
+      return out.save();
+    }catch(e){
+      say('Build error for '+r.name+': '+(e.message||e));
+      return null;
+    }
   }
 
   // Generate filename for a topic
