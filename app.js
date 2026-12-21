@@ -14,7 +14,7 @@
   statusEl.className=cls||'';
   // Show/hide spinner based on message class
   var spinner = document.getElementById('spinner');
-  if(cls.includes('ok') || cls.includes('err')) {
+  if (cls && (cls.includes('ok') || cls.includes('err'))) {
     spinner.style.display = 'none';
   } else {
     spinner.style.display = 'block';
